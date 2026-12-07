@@ -69,26 +69,37 @@ const clip = (s, n) => String(s ?? "").slice(0, n).trim();
 // ---------------------------------------------------------------- API
 async function claude(model, system, user, maxTokens = 300) {
   if (overBudget()) throw new Error("the daily budget is used up, try again tomorrow");
-  for (let attempt = 0; attempt < 3; attempt++) {
+  let budget = maxTokens, lastErr = null;
+  for (let attempt = 0; attempt < 5; attempt++) {
     try {
       const r = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
         signal: AbortSignal.timeout(60000),
         headers: { "x-api-key": API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-        body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: [{ role: "user", content: user }] }),
+        body: JSON.stringify({ model, max_tokens: budget, system, messages: [{ role: "user", content: user }] }),
       });
       const j = await r.json().catch(() => ({}));
       if (r.ok && j.usage) addSpend(j.usage.input_tokens || 0, j.usage.output_tokens || 0);
       if (!r.ok) {
-        if ([429, 500, 502, 503, 529].includes(r.status) && attempt < 2) { await sleep(1500 * 2 ** attempt); continue; }
-        throw new Error(j.error?.message || "API error " + r.status);
+        lastErr = new Error(j.error?.message || "API error " + r.status);
+        if ([429, 500, 502, 503, 529].includes(r.status) && attempt < 4) { await sleep(1500 * 2 ** attempt + Math.random() * 800); continue; }
+        throw lastErr;
       }
-      return (j.content || []).map((c) => c.text || "").join("").trim();
+      const text = (j.content || []).map((c) => c.text || "").join("").trim();
+      // Reply was cut off or came back empty: ask again with a bigger budget instead of passing broken text on.
+      if ((j.stop_reason === "max_tokens" || !text) && attempt < 4) {
+        console.error(`claude(${model}): ${text ? "cut off" : "empty reply"} at ${budget} tokens, retrying with more`);
+        budget = Math.min(budget * 2, 4000); lastErr = new Error(text ? "reply cut off" : "empty reply"); continue;
+      }
+      if (!text) throw new Error("empty reply from the model");
+      return text;
     } catch (e) {
-      if (attempt < 2 && (e.name === "TimeoutError" || e.name === "TypeError")) { await sleep(1000 * 2 ** attempt); continue; }
+      lastErr = e;
+      if (attempt < 4 && (e.name === "TimeoutError" || e.name === "TypeError")) { await sleep(1000 * 2 ** attempt); continue; }
       throw e;
     }
   }
+  throw lastErr || new Error("the model did not answer");
 }
 
 function parseJSON(text) {
@@ -216,7 +227,7 @@ async function liveTrial(idea, send, alive) {
   for (const [role, task] of STEPS) {
     if (!alive()) return;
     const system = `You are the ${role} in a trial of a decision with several options. The Prosecutor argues AGAINST Option A (the proposal) and for the better alternative; the Defense argues FOR Option A. Argue as hard as you can, whatever the user wants to hear. Do not be agreeable. ${STYLE}`;
-    const text = await claude(BIG, system, `DECISION ON TRIAL: ${idea}\n\n${caseText(cf)}\n\nTRANSCRIPT SO FAR:\n${transcript || "(none)"}\n\nYOUR TASK: ${task}`, 300);
+    const text = await claude(BIG, system, `DECISION ON TRIAL: ${idea}\n\n${caseText(cf)}\n\nTRANSCRIPT SO FAR:\n${transcript || "(none)"}\n\nYOUR TASK: ${task}`, 700);
     transcript += `${role.toUpperCase()}: ${text}\n`;
     send({ type: "msg", role, text });
   }
@@ -224,8 +235,7 @@ async function liveTrial(idea, send, alive) {
   send({ type: "jury_start", total: JURORS.length });
   const ids = cf.options.map((o) => o.id);
   const nameOf = Object.fromEntries(cf.options.map((o) => [o.id, o.name]));
-  const votes = await Promise.all(
-    JURORS.map(async ([name, lens, th], i) => {
+  const runJuror = async ([name, lens, th], i) => {
       const system = `You are "${name}" on a jury judging a decision with several options. Your lens: ${lens}.
 Your theory, which you MUST apply: ${THEORY[th]}
 The decision may be a team or business one, or a personal one. If it is personal, translate your role to the person's own situation ("the team" = the person and the people close to them).
@@ -234,20 +244,24 @@ Reply ONLY with JSON: {"lean":"${ids.join('"|"')}"|"MORE_EVIDENCE","why":"max 25
 If the inputs are genuinely insufficient to choose from your lens, answer MORE_EVIDENCE and use "why" to say exactly what is missing. Do NOT use MORE_EVIDENCE to dodge a call you can defend.`;
       const base = { type: "vote", i, name, theory: th };
       try {
-        const v = parseJSON(await claude(SMALL, system, `DECISION: ${idea}\n\n${caseText(cf)}\n\nTRIAL:\n${transcript}`, 300));
+        const v = parseJSON(await claude(SMALL, system, `DECISION: ${idea}\n\n${caseText(cf)}\n\nTRIAL:\n${transcript}`, 600));
         const lean = String(v.lean || "").toUpperCase();
         const ok = ids.includes(lean) ? lean : lean.includes("EVIDENCE") ? "EVIDENCE" : null;
         if (!ok) throw new Error("bad lean");
         const out = { ...base, lean: ok, leanName: ok === "EVIDENCE" ? "Needs more evidence" : nameOf[ok], why: clip(v.why, 220), change: clip(v.change, 220) };
         send(out);
         return out;
-      } catch {
+      } catch (e) {
+        console.error(`juror ${name} failed:`, e.message);
         const out = { ...base, lean: "ABSTAIN", leanName: "Abstained", why: "This juror failed to deliver an opinion.", change: "" };
         send(out);
         return out;
       }
-    })
-  );
+  };
+  // Two waves of five: ten simultaneous calls trip the API's rate limits on smaller accounts.
+  const wave1 = await Promise.all(JURORS.slice(0, 5).map((j, k) => runJuror(j, k)));
+  const wave2 = await Promise.all(JURORS.slice(5).map((j, k) => runJuror(j, k + 5)));
+  const votes = [...wave1, ...wave2];
 
   const counts = { EVIDENCE: 0, ABSTAIN: 0, ...Object.fromEntries(ids.map((id) => [id, 0])) };
   votes.forEach((v) => counts[v.lean]++);
@@ -263,7 +277,8 @@ Reply ONLY with JSON: {"summary":"2-3 sentences","strongest_for_leader":"stronge
   let verdict;
   try {
     verdict = parseJSON(await claude(BIG, system, `DECISION: ${idea}\n\n${caseText(cf)}\n\nTRIAL:\n${transcript}\n\nJURY TALLY: ${ids.map((id) => `${id}=${counts[id]}`).join(", ")}, needs more evidence=${counts.EVIDENCE}, abstained=${counts.ABSTAIN}. Leader: ${leader || "none"}\n${jurySummary}`, 1200));
-  } catch {
+  } catch (e) {
+    console.error("judge failed:", e.message);
     verdict = { summary: "The judge could not finish the written verdict, but the votes above still stand.", strongest_for_leader: "", strongest_against_leader: "", risks: [], improvements: [], weak_argument: "", groupthink_check: "", escalation_guard: [], missing_evidence: [], what_would_flip: [] };
   }
   send({ type: "verdict", counts, leader, options: cf.options.map((o) => ({ id: o.id, name: o.name, weighted: o.weighted })), ev: cf.ev, escalate: esc.escalate, escalate_reason: esc.reason, ...verdict });
