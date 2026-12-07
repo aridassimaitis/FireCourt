@@ -2,6 +2,9 @@
 
 Put a decision on trial: a Clerk builds the case file, a Prosecutor and Defense argue, 10 independent jurors vote, a Judge rules. Zero dependencies, Node 18+.
 
+## Built with
+Node.js, plain HTML/CSS/JS, Docker and Render. The AI is **Claude**: Claude Sonnet 5.5 runs the Clerk, Prosecutor, Defense, Judge and Decision Owner, and Claude Haiku 5.5 plays the ten jurors. Both names are shown at the bottom of every page. See `BUILD_LOG.md` for the full build log.
+
 ## Run locally
 ```bash
 node server.js                        # demo mode, no key needed
