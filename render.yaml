@@ -1,0 +1,17 @@
+# Render Blueprint: New > Blueprint > pick this repo.
+services:
+  - type: web
+    name: ai-trial
+    runtime: docker
+    plan: free            # free instances sleep when idle; use "starter" for always-on (needed for team rooms to survive)
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: ANTHROPIC_API_KEY
+        sync: false       # you paste it in the Render dashboard
+      - key: TRUST_PROXY
+        value: "1"
+      - key: DAILY_BUDGET_USD
+        value: "5"
+      - key: TRIALS_PER_HOUR_PER_IP
+        value: "6"

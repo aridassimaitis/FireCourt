@@ -1,0 +1,8 @@
+{
+  "name": "ai-trial",
+  "version": "1.0.0",
+  "description": "Put your decision on trial: AI agents argue it, independent jurors vote, a judge rules.",
+  "private": true,
+  "engines": { "node": ">=18" },
+  "scripts": { "start": "node server.js" }
+}
