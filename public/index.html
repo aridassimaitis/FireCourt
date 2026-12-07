@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI Trial</title>
+<title>FireCourt</title>
 <link rel="icon" type="image/png" href="/img/firecourt-logo.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet">
@@ -739,7 +739,7 @@ function handle(ev, idea) {
       <button class="go share" id="share">Copy result to share</button></div>`;
     $("factGo").onclick = () => runUpdate(idea);
     $("voteOpen").onclick = () => openVote(idea);
-    $("share").onclick = () => { navigator.clipboard?.writeText(`⚖️ AI Trial: "${idea}"\n${lead}\n${ev.summary}`); $("share").textContent = "Copied ✓"; };
+    $("share").onclick = () => { navigator.clipboard?.writeText(`🔥 FireCourt: "${idea}"\n${lead}\n${ev.summary}`); $("share").textContent = "Copied ✓"; };
     if ($("escBtn")) $("escBtn").onclick = async () => {
       $("escBtn").disabled = true; $("escBtn").textContent = "The Decision Owner is stepping in…";
       const o = await post("/api/escalate", { context: lastCtx }).catch(() => null);

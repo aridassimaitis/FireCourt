@@ -1,4 +1,4 @@
-// AI Trial — put your decision on trial. Zero dependencies (Node 18+).
+// FireCourt — put your decision on trial. Zero dependencies (Node 18+).
 // Run: ANTHROPIC_API_KEY=sk-... node server.js   (no key = demo mode)
 const http = require("http");
 const fs = require("fs");
@@ -174,7 +174,7 @@ function normaliseCase(c) {
 }
 
 async function makeCaseFile(idea) {
-  const system = `You are the Clerk of an AI trial. Before the trial, you classify a decision using decision theory. Reply ONLY with JSON:
+  const system = `You are the Clerk of FireCourt, an AI trial. Before the trial, you classify a decision using decision theory. Reply ONLY with JSON:
 {"kind":"programmed"|"nonprogrammed" (programmed = routine, rule can decide; nonprogrammed = novel/unstructured),
 "condition":"certainty"|"risk"|"uncertainty" (certainty = outcomes known; risk = probabilities estimable; uncertainty = probabilities unknowable),
 "why":"1-2 sentences justifying both labels",
@@ -407,7 +407,7 @@ async function makeQuestions(idea) {
   if (!live()) {
     return ["What is the single biggest thing you're afraid of if this goes wrong?", "What have you already put in (money, time, effort) that you'd lose?", "Who else is affected by this, and what do they think?"];
   }
-  const system = `You are the Clerk of an AI trial. Before the trial starts, find the 3 most important FACTS MISSING from the description that would change how the decision should be judged (e.g. money runway, time already invested, who else is affected, reversibility, alternatives, deadlines, evidence of real customer commitment). Ask short, concrete questions that a person can answer in one line. Never ask for names, addresses or other personal identifiers. Reply ONLY with JSON: {"questions":["...","...","..."]}`;
+  const system = `You are the Clerk of FireCourt, an AI trial. Before the trial starts, find the 3 most important FACTS MISSING from the description that would change how the decision should be judged (e.g. money runway, time already invested, who else is affected, reversibility, alternatives, deadlines, evidence of real customer commitment). Ask short, concrete questions that a person can answer in one line. Never ask for names, addresses or other personal identifiers. Reply ONLY with JSON: {"questions":["...","...","..."]}`;
   try {
     const q = parseJSON(await claude(BIG, system, `DECISION: ${idea}`, 400)).questions;
     const out = (Array.isArray(q) ? q : []).map((x) => clip(x, 200)).filter(Boolean).slice(0, 3);
@@ -561,7 +561,7 @@ http
     res.writeHead(200, { "content-type": MIME[path.extname(p)] || "text/plain", "cache-control": p.includes(path.sep + "img" + path.sep) ? "public, max-age=86400" : "no-cache" });
     fs.createReadStream(p).pipe(res);
   })
-  .listen(PORT, () => console.log(`AI Trial on http://localhost:${PORT} (${API_KEY ? `live, cap $${DAILY_BUDGET_USD}/day` : "DEMO mode, set ANTHROPIC_API_KEY for real trials"})`));
+  .listen(PORT, () => console.log(`FireCourt on http://localhost:${PORT} (${API_KEY ? `live, cap $${DAILY_BUDGET_USD}/day` : "DEMO mode, set ANTHROPIC_API_KEY for real trials"})`));
 
 for (const sig of ["SIGTERM", "SIGINT"]) process.on(sig, () => { console.log("shutting down"); process.exit(0); });
 process.on("unhandledRejection", (e) => console.error("unhandled:", e));

@@ -1,4 +1,4 @@
-# AI Trial
+# FireCourt
 
 Put a decision on trial: a Clerk builds the case file, a Prosecutor and Defense argue, 10 independent jurors vote, a Judge rules. Zero dependencies, Node 18+.
 
