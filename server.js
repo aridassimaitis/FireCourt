@@ -74,7 +74,7 @@ async function claude(model, system, user, maxTokens = 300) {
     try {
       const r = await fetch("https://api.anthropic.com/v1/messages", {
         method: "POST",
-        signal: AbortSignal.timeout(60000),
+        signal: AbortSignal.timeout(90000),
         headers: { "x-api-key": API_KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
         body: JSON.stringify({ model, max_tokens: budget, system, messages: [{ role: "user", content: user }] }),
       });
@@ -183,8 +183,13 @@ async function makeCaseFile(idea) {
 "scenarios":[{"name":"short outcome","probability":0-1,"low":0-1,"high":0-1,"value":-10..10}] (3 scenarios describing what happens if the team goes with Option A; probabilities sum to 1, honest estimates; low and high are the plausible range for that probability, wider when you know less),
 "assumptions":[{"text":"a key premise the case depends on","kind":"fact"|"assumption"|"estimate"}] (3-6 premises. 'fact' ONLY if the user stated it or it is established; 'assumption' if believed but unverified; 'estimate' for a number you guessed),
 "escalation_flags":["sunk costs or prior commitments mentioned or likely, else empty list"]}`;
-  try { return normaliseCase(parseJSON(await claude(BIG, system, `DECISION: ${idea}`, 1200))); }
-  catch { return normaliseCase({}); }
+  // Never fake a case file: generic numbers would look real and be identical for everyone.
+  let lastErr;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try { return normaliseCase(parseJSON(await claude(BIG, system, `DECISION: ${idea}`, 2000))); }
+    catch (e) { lastErr = e; console.error("clerk attempt failed:", e.message); }
+  }
+  throw new Error("the Clerk could not build a case file for this (" + lastErr.message + "). Try rewording the decision");
 }
 
 const caseText = (c) =>
@@ -276,7 +281,7 @@ If the inputs are genuinely insufficient to choose from your lens, answer MORE_E
 Reply ONLY with JSON: {"summary":"2-3 sentences","strongest_for_leader":"strongest case for the leading option (or for Option A if there is no leader)","strongest_against_leader":"...","risks":["..",".."],"improvements":["..",".."],"weak_argument":"...","groupthink_check":"1-2 sentences","escalation_guard":["exit rule 1","exit rule 2"],"missing_evidence":["the evidence most likely to change the decision, drawn from the jurors' answers"],"what_would_flip":["facts that would flip the leading option, drawn from the jurors' 'would change my mind' answers"]}`;
   let verdict;
   try {
-    verdict = parseJSON(await claude(BIG, system, `DECISION: ${idea}\n\n${caseText(cf)}\n\nTRIAL:\n${transcript}\n\nJURY TALLY: ${ids.map((id) => `${id}=${counts[id]}`).join(", ")}, needs more evidence=${counts.EVIDENCE}, abstained=${counts.ABSTAIN}. Leader: ${leader || "none"}\n${jurySummary}`, 1200));
+    verdict = parseJSON(await claude(BIG, system, `DECISION: ${idea}\n\n${caseText(cf)}\n\nTRIAL:\n${transcript}\n\nJURY TALLY: ${ids.map((id) => `${id}=${counts[id]}`).join(", ")}, needs more evidence=${counts.EVIDENCE}, abstained=${counts.ABSTAIN}. Leader: ${leader || "none"}\n${jurySummary}`, 2000));
   } catch (e) {
     console.error("judge failed:", e.message);
     verdict = { summary: "The judge could not finish the written verdict, but the votes above still stand.", strongest_for_leader: "", strongest_against_leader: "", risks: [], improvements: [], weak_argument: "", groupthink_check: "", escalation_guard: [], missing_evidence: [], what_would_flip: [] };
